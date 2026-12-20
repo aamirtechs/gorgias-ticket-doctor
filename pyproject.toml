@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gorgias-ticket-doctor"
+version = "1.0.0"
+description = "Offline auditor for a Gorgias tickets CSV export: unassigned and stale open tickets, no or slow first response, snoozed tickets past their snooze, duplicate open tickets, low CSAT on closed tickets, tag case variants, missing order links, channel mix and agent load"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.9"
+
+[project.scripts]
+gorgias-ticket-doctor = "gorgias_ticket_doctor:main_entry"
+
+[tool.setuptools]
+py-modules = ["gorgias_ticket_doctor"]

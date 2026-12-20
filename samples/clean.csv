@@ -1,0 +1,9 @@
+Ticket ID,Subject,Status,Channel,Customer Email,Assignee,Created Date,Updated Date,Closed Date,First Responded Date,Resolution Time,Satisfaction Score,Tags,Priority,Messages Count,Order ID,Snoozed Until
+201,Refund for order 4821,Closed,Email,maya@acme.com,Sara Kim,2026-12-15 09:00,2026-12-16 09:00,2026-12-16 09:00,2026-12-15 10:00,24,5,"refund,order",Normal,4,#4821,
+202,Where is my parcel,Open,Chat,omar@beta.com,Tom Reed,2026-12-18 09:00,2026-12-18 12:00,,2026-12-18 10:00,,,"shipping,tracking",Normal,3,#4902,
+203,Exchange size medium for large,Snoozed,Email,priya@gamma.com,Ana Ruiz,2026-12-17 09:00,2026-12-18 09:00,,2026-12-17 10:00,,,"exchange,order",Normal,2,#4910,2026-12-22 09:00
+204,Discount code not working,Open,Instagram,lena@delta.com,Sara Kim,2026-12-18 14:00,2026-12-18 15:00,,2026-12-18 15:00,,,discount code,High,2,#4920,
+205,Address change before dispatch,Closed,Email,nia@alpha.com,Tom Reed,2026-12-14 09:00,2026-12-14 12:00,2026-12-14 12:00,2026-12-14 09:30,3,4,order,Normal,3,#4931,
+206,Question about gift wrapping,Open,Help Center,sam@beta.com,Ana Ruiz,2026-12-18 08:00,2026-12-18 09:00,,2026-12-18 09:00,,,presales,Low,2,,
+207,Damaged mug arrived,Closed,Email,kim@gamma.com,Sara Kim,2026-12-13 09:00,2026-12-15 09:00,2026-12-15 09:00,2026-12-13 11:00,48,5,"damaged,order",High,5,#4944,
+208,Subscription pause request,Open,Email,rob@delta.com,Tom Reed,2026-12-18 10:00,2026-12-18 11:00,,2026-12-18 11:00,,,subscription,Normal,2,,
