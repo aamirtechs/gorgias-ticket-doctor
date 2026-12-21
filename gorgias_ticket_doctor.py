@@ -617,6 +617,7 @@ def default_opts():
     """Return the default audit options."""
     return {
         "first_response_hours": DEFAULT_FIRST_RESPONSE_HOURS,
+        "business_hours": None,
         "stale_days": DEFAULT_STALE_DAYS,
         "dup_days": DEFAULT_DUP_DAYS,
         "urgent_days": DEFAULT_URGENT_DAYS,
@@ -937,15 +938,58 @@ def _parse_reader(reader, source, as_of):
     return tickets, findings
 
 
-def first_response_delay_hours(ticket):
+def parse_business_hours(days, hours):
+    """Parse an inclusive weekday range and a same-day time window."""
+    names = "MON TUE WED THU FRI SAT SUN".split()
+    if not re.fullmatch(r"\d\d:\d\d-\d\d:\d\d", hours, re.ASCII):
+        return None
+    try:
+        first, last = days.upper().split("-")
+        weekdays = range(names.index(first), names.index(last) + 1)
+        opening, closing = (datetime.strptime(t, "%H:%M")
+                            for t in hours.split("-"))
+    except ValueError:
+        return None
+    if not weekdays or opening >= closing:
+        return None
+    return weekdays, opening.time(), closing.time()
+
+
+def response_seconds(start, end, business_hours):
+    """Count only time inside the window, using the export's clock."""
+    if business_hours is None or end < start:
+        return (end - start).total_seconds()
+    weekdays, opening, closing = business_hours
+
+    def elapsed(moment):
+        # Count whole weeks in one step, then this week's
+        # completed shifts and the part of today's shift.
+        # Ordinal 1 is a Monday.
+        weeks, weekday = divmod(moment.toordinal() - 1, 7)
+        shifts = weeks * len(weekdays) + sum(
+            day < weekday for day in weekdays)
+        left = datetime.combine(moment.date(), opening)
+        right = datetime.combine(moment.date(), closing)
+        total = shifts * (right - left)
+        if weekday in weekdays:
+            local = moment.replace(tzinfo=None)
+            total += min(max(local, left), right) - left
+        return total
+
+    return (elapsed(end) - elapsed(start)).total_seconds()
+
+
+def first_response_delay_hours(ticket, business_hours=None):
     """Return hours from creation to first response, or None."""
-    if ticket["first_response_hours"] is not None:
-        return ticket["first_response_hours"]
+    duration = ticket["first_response_hours"]
+    if business_hours is None and duration is not None:
+        return duration
     if ticket["first_response"] is not None \
             and ticket["created"] is not None:
-        delta = ticket["first_response"] - ticket["created"]
-        return delta.total_seconds() / 3600.0
-    return None
+        return response_seconds(
+            ticket["created"], ticket["first_response"],
+            business_hours) / 3600.0
+    return duration
 
 
 def target_text(hours):
@@ -989,6 +1033,7 @@ def audit(tickets, as_of, opts=None):
     if opts is None:
         opts = default_opts()
     first_hours = opts["first_response_hours"]
+    business_hours = opts.get("business_hours")
     stale_days = opts["stale_days"]
     dup_days = opts["dup_days"]
     urgent_days = opts["urgent_days"]
@@ -1042,7 +1087,7 @@ def audit(tickets, as_of, opts=None):
         if is_open and ticket["first_response_blank"] \
                 and not ticket["first_response_invalid"] \
                 and created is not None \
-                and (as_of - created).total_seconds() \
+                and response_seconds(created, as_of, business_hours) \
                 > first_hours * 3600:
             add(ticket, "no-first-response", "error",
                 "ticket has no first response, so it is "
@@ -1054,7 +1099,7 @@ def audit(tickets, as_of, opts=None):
                 "so it was closed without anyone replying "
                 "to the customer")
 
-        delay = first_response_delay_hours(ticket)
+        delay = first_response_delay_hours(ticket, business_hours)
         if delay is not None and delay > first_hours:
             add(ticket, "slow-first-response", "warning",
                 "first response came %s after creation, "
@@ -1370,7 +1415,7 @@ def _median(values):
     return (ordered[middle - 1] + ordered[middle]) / 2.0
 
 
-def summarize(tickets, findings):
+def summarize(tickets, findings, business_hours=None):
     """Return the summary counts for tickets and findings."""
     errors = [item for item in findings
               if item.severity == "error"]
@@ -1444,7 +1489,7 @@ def summarize(tickets, findings):
 
     delays = []
     for ticket in tickets:
-        delay = first_response_delay_hours(ticket)
+        delay = first_response_delay_hours(ticket, business_hours)
         if delay is not None and delay >= 0:
             delays.append(delay)
     median_first = _median(delays)
@@ -1724,6 +1769,10 @@ def build_parser():
         "than this many hours after creation is late "
         "(default: 4)")
     parser.add_argument(
+        "--business-hours", nargs=2, metavar=("DAYS", "HOURS"),
+        help="count first response time only within this "
+        "local window, e.g. MON-FRI 09:00-17:00")
+    parser.add_argument(
         "--stale-days", type=int, default=DEFAULT_STALE_DAYS,
         help="an open or snoozed ticket with no activity "
         "for more than this many days is stale "
@@ -1804,6 +1853,12 @@ def main(argv=None):
               % args.as_of, file=sys.stderr)
         return 2
     opts = default_opts()
+    if args.business_hours is not None:
+        opts["business_hours"] = parse_business_hours(*args.business_hours)
+        if opts["business_hours"] is None:
+            print("error: --business-hours expects a window "
+                  "like MON-FRI 09:00-17:00", file=sys.stderr)
+            return 2
     opts.update({
         "first_response_hours": args.first_response_hours,
         "stale_days": args.stale_days,
@@ -1820,7 +1875,7 @@ def main(argv=None):
         print("error: %s" % exc, file=sys.stderr)
         return 2
     findings.extend(audit(tickets, as_of, opts))
-    summary = summarize(tickets, findings)
+    summary = summarize(tickets, findings, opts["business_hours"])
     report_format = "json" if args.json else args.format
     if report_format == "json":
         report = render_json(summary, findings, as_of)

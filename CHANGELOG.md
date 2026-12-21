@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+* Add `--business-hours MON-FRI 09:00-17:00` to count
+  first response times, including unanswered waits and
+  the median, in local working hours. Without the flag,
+  first response still uses clock hours.
+
 ## 1.0.0 - 2026-12-19
 
 Initial release.
