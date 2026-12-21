@@ -737,6 +737,62 @@ class TestChecks(unittest.TestCase):
         self.assertIn("invalid-duration", codes(findings))
 
 
+class TestHygieneBreakdowns(unittest.TestCase):
+    def test_channel_and_tag_totals_follow_the_audit(self):
+        tickets, findings = audit_rows([
+            make_row(id="1", channel="E-mail", tags="a,a",
+                     assignee="", created="2026-12-01",
+                     updated="2026-12-01"),
+            make_row(id="2", channel="Email", tags="a,b",
+                     status="Closed", closed="2026-12-18 12:00",
+                     assignee="", csat="2"),
+            make_row(id="3", channel="Live Chat", tags="b"),
+            make_row(id="4", channel="Chat", tags="b",
+                     status="Snoozed", assignee="",
+                     created="2026-12-01", updated="2026-12-01"),
+        ])
+        summary = doctor.summarize(tickets, findings)
+        report = json.loads(doctor.render_json(summary, findings, AS_OF))
+        email = dict(tickets=2, open=1, stale=1, unassigned=1, low_csat=1)
+        chat = dict(tickets=2, open=1, stale=1, unassigned=1, low_csat=0)
+        self.assertEqual(report["summary"]["by_channel_hygiene"],
+                         {"email": email, "chat": chat})
+        self.assertEqual(report["summary"]["by_tag_hygiene"],
+                         {"a": email, "b": dict(chat, tickets=3, low_csat=1)})
+        text = doctor.render_text(summary, findings, doctor.default_opts(), AS_OF)
+        self.assertIn("Ticket hygiene by channel:", text)
+        self.assertIn("Ticket hygiene by top tag:", text)
+        self.assertIn("email 2 1 1 1 1", " ".join(text.split()))
+
+    def test_sections_depend_on_their_own_column(self):
+        for header, row in [("Ticket ID", "1"), ("Ticket ID,Tags", "1,a"),
+                            ("Ticket ID,Channel", "1,Chat")]:
+            with self.subTest(header):
+                tickets, findings = audit_text(header + "\n" + row + "\n")
+                summary = doctor.summarize(tickets, findings)
+                self.assertEqual("by_channel_hygiene" in summary, "Channel" in header)
+                self.assertEqual("by_tag_hygiene" in summary, "Tags" in header)
+                text = doctor.render_text(summary, findings, doctor.default_opts(), AS_OF)
+                self.assertEqual("Ticket hygiene by channel:" in text, "Channel" in header)
+                self.assertEqual("Ticket hygiene by top tag:" in text, "Tags" in header)
+
+    def test_only_top_tags_and_no_inferred_unassigned(self):
+        summary = doctor.summarize(*audit_text(
+            "Ticket ID,Status,Channel,Tags\n1,Open,,a;b;c;d;e;f\n"))
+        self.assertEqual(list(summary["by_tag_hygiene"]), list(summary["top_tags"]))
+        self.assertEqual(len(summary["by_tag_hygiene"]), 5)
+        self.assertEqual(summary["by_channel_hygiene"]["unknown"]["unassigned"], 0)
+
+    def test_duplicate_ids_do_not_share_findings(self):
+        tickets, findings = audit_rows([
+            make_row(id="42", channel="Email", assignee=""),
+            make_row(id="42", channel="Chat", assignee="Pat"),
+        ])
+        groups = doctor.summarize(tickets, findings)["by_channel_hygiene"]
+        self.assertEqual(groups["email"]["unassigned"], 1)
+        self.assertEqual(groups["chat"]["unassigned"], 0)
+
+
 class TestSummaryAndRender(unittest.TestCase):
     def summary_for(self, rows, **opts):
         tickets, findings = audit_rows(rows, **opts)

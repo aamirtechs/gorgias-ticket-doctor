@@ -1377,9 +1377,11 @@ def summarize(tickets, findings):
     warnings = [item for item in findings
                 if item.severity == "warning"]
     by_line = defaultdict(lambda: [0, 0])
+    codes_by_line = defaultdict(set)
     for item in findings:
         if item.line is None:
             continue
+        codes_by_line[item.line].add(item.code)
         if item.severity == "error":
             by_line[item.line][0] += 1
         else:
@@ -1485,7 +1487,7 @@ def summarize(tickets, findings):
         0, 100 - (100 * len(errors)
                   + 20 * len(warnings)) // denom)
     by_code = Counter(item.code for item in findings)
-    return {
+    summary = {
         "tickets": len(tickets),
         "findings": len(findings),
         "errors": len(errors),
@@ -1526,6 +1528,37 @@ def summarize(tickets, findings):
         "agent_load_ratio": load_ratio,
         "agent_load_imbalanced": load_imbalanced,
     }
+    if any(t["has_channel_column"] for t in tickets):
+        summary["by_channel_hygiene"] = hygiene_counts(
+            tickets, codes_by_line, summary["channel_counts"],
+            lambda t: [t["channel"] or "unknown"])
+    if any(t["has_tags_column"] for t in tickets):
+        summary["by_tag_hygiene"] = hygiene_counts(
+            tickets, codes_by_line, summary["top_tags"],
+            lambda t: set(t["tags"]))
+    return summary
+
+
+def hygiene_counts(tickets, codes_by_line, groups, labels):
+    """Count each ticket once per group, using the audit's thresholds."""
+    counts = {
+        name: {"tickets": 0, "open": 0, "stale": 0,
+               "unassigned": 0, "low_csat": 0}
+        for name in groups
+    }
+    for ticket in tickets:
+        flags = codes_by_line.get(ticket["line"], set())
+        for name in labels(ticket):
+            if name not in counts:
+                continue
+            row = counts[name]
+            row["tickets"] += 1
+            row["open"] += ticket["status"] == "open"
+            row["stale"] += bool(flags & {"stale-open", "stale-snoozed"})
+            row["unassigned"] += bool(
+                flags & {"unassigned-open", "unassigned-snoozed"})
+            row["low_csat"] += "low-csat-closed" in flags
+    return counts
 
 
 def render_text(summary, findings, opts, as_of):
@@ -1613,6 +1646,20 @@ def render_text(summary, findings, opts, as_of):
         lines.append("Top tags:")
         for tag, count in summary["top_tags"].items():
             lines.append("  %s: %d" % (tag, count))
+    for key, label in (("by_channel_hygiene", "channel"),
+                       ("by_tag_hygiene", "top tag")):
+        if not summary.get(key):
+            continue
+        lines.append("")
+        lines.append("Ticket hygiene by %s:" % label)
+        lines.append("%-16s %7s %5s %5s %10s %8s"
+                     % (label, "tickets", "open", "stale",
+                        "unassigned", "low CSAT"))
+        for name, row in summary[key].items():
+            lines.append("%-16s %7d %5d %5d %10d %8d"
+                         % (name, row["tickets"], row["open"],
+                            row["stale"], row["unassigned"],
+                            row["low_csat"]))
     lines.append("")
     lines.append("Open tickets per agent:")
     lines.append("%-16s %5s %6s %8s"
