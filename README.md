@@ -98,6 +98,9 @@ python3 gorgias_ticket_doctor.py export.csv --strict
 # A 7 day stale window instead of the default 14
 python3 gorgias_ticket_doctor.py export.csv --stale-days 7
 
+# Count first response time only during the team's working hours
+python3 gorgias_ticket_doctor.py export.csv --business-hours MON-FRI 09:00-17:00
+
 # Machine-readable findings for a fixing spreadsheet
 python3 gorgias_ticket_doctor.py export.csv --format csv --out findings.csv
 python3 gorgias_ticket_doctor.py export.csv --json
@@ -115,6 +118,7 @@ cat tickets.csv | python3 gorgias_ticket_doctor.py -
 | `--strict` | off | Exit 1 on warnings as well as errors |
 | `--fail-on error\|warning\|never` | `error` | Fail level; `--strict` and `--check` override it |
 | `--first-response-hours HOURS` | `4` | First response target for open tickets |
+| `--business-hours DAYS HOURS` | off | Count only the specified local hours toward first response |
 | `--stale-days DAYS` | `14` | Days with no activity before an open or snoozed ticket is stale |
 | `--dup-days DAYS` | `7` | Window for duplicate open tickets from one customer |
 | `--urgent-days DAYS` | `1` | Days an urgent ticket may stay open |
@@ -124,6 +128,20 @@ cat tickets.csv | python3 gorgias_ticket_doctor.py -
 | `--verbose` | off | Show every finding, not just examples |
 | `--max-examples N` | `5` | Example findings per check code in text mode |
 | `--out FILE` | stdout | Write the report to a file |
+
+With `--business-hours MON-FRI 09:00-17:00`, a ticket
+opened Friday at 19:00 and answered Monday at 10:00
+takes 1 hour, not 63. The window applies to slow replies,
+open tickets still waiting for a reply, and the median
+first response. Other checks still use clock time.
+Durations count from the created date; without that
+date the reported duration is used as-is.
+
+Give an inclusive weekday range in Monday-to-Sunday
+order and a same-day `HH:MM-HH:MM` range in 24-hour
+time. The tool uses the local times in the export, with
+no timezone conversion or holiday calendar. Invalid
+windows exit 2.
 
 Exit codes: 0 clean at the fail level, 1 findings at or
 above the fail level, 2 file or usage error (missing
@@ -381,7 +399,7 @@ time, not a grade.
 python3 -m unittest discover -s tests
 ```
 
-136 tests, zero dependencies. Samples live in `samples/`
+142 tests, zero dependencies. Samples live in `samples/`
 and are covered by the test suite, so the numbers in
 this README cannot drift silently.
 

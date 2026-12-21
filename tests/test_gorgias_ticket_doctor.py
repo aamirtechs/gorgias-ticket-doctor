@@ -446,6 +446,52 @@ class TestChecks(unittest.TestCase):
             updated="2026-12-18 13:00")])
         self.assertNotIn("slow-first-response", codes(findings))
 
+    def test_business_hours_same_day(self):
+        window = doctor.parse_business_hours("MON-FRI", "09:30-17:00")
+        for reply, hours, late in [
+                ("09:30", 0, False), ("13:30", 4, False),
+                ("13:31", 4 + 1 / 60, True), ("19:00", 7.5, True)]:
+            with self.subTest(reply=reply):
+                row = make_row(created="2026-12-18 07:00",
+                               first="2026-12-18 " + reply)
+                tickets, findings = audit_rows([row], business_hours=window)
+                self.assertAlmostEqual(
+                    doctor.first_response_delay_hours(tickets[0], window),
+                    hours)
+                self.assertEqual("slow-first-response" in codes(findings),
+                                 late)
+
+    def test_business_hours_unanswered(self):
+        window = doctor.parse_business_hours("TUE-FRI", "09:00-17:00")
+        for start, late in [("13:00", False), ("12:59", True)]:
+            row = make_row(created="2026-12-18 " + start, updated="",
+                           first="")
+            _, findings = audit_rows([row], business_hours=window)
+            self.assertEqual("no-first-response" in codes(findings), late)
+
+    def test_business_hours_duration_in_local_export_time(self):
+        window = doctor.parse_business_hours("FRI-FRI", "09:00-17:00")
+        row = make_row(created="2026-12-18T16:30:00+05:00",
+                       updated="", first="6h")
+        tickets, findings = audit_rows([row], business_hours=window)
+        self.assertNotIn("slow-first-response", codes(findings))
+        self.assertEqual(doctor.first_response_delay_hours(
+            tickets[0], window), 0.5)
+
+    def test_business_hours_complete_weeks_and_reversed_dates(self):
+        window = doctor.parse_business_hours("TUE-THU", "09:00-17:00")
+        for start, end, hours in [
+                ("2026-12-07 15:00", "2026-12-18 11:00", 48),
+                ("2026-12-18 11:00", "2026-12-18 10:00", None)]:
+            with self.subTest(start=start):
+                row = make_row(created=start, updated="", first=end)
+                tickets, findings = audit_rows([row], business_hours=window)
+                summary = doctor.summarize(tickets, findings, window)
+                self.assertEqual(summary["median_first_response_hours"],
+                                 hours)
+                self.assertEqual("date-contradiction" in codes(findings),
+                                 hours is None)
+
     def test_low_csat_closed(self):
         _, findings = audit_rows([make_row(
             status="Closed", closed="2026-12-18 12:00",
@@ -1027,6 +1073,41 @@ class TestCli(unittest.TestCase):
             [self.sample("clean.csv"), "--as-of", "banana"])
         self.assertEqual(code, 2)
         self.assertIn("--as-of", err)
+
+    def test_business_hours_weekend(self):
+        row = make_row(created="2026-12-11 19:00",
+                       first="2026-12-14 10:00")
+        args = ["-", "--as-of", "2026-12-19", "--json", "--strict"]
+        window = ["--business-hours", "MON-FRI", "09:00-17:00"]
+        for flags, hours, expected in [([], 63, 1), (window, 1, 0)]:
+            with self.subTest(flags=flags):
+                original = sys.stdin
+                sys.stdin = io.StringIO(HEADER + "\n" + row + "\n")
+                try:
+                    code, out, _ = self.run_cli(args + flags)
+                finally:
+                    sys.stdin = original
+                self.assertEqual(code, expected)
+                summary = json.loads(out)["summary"]
+                self.assertEqual(summary["median_first_response_hours"],
+                                 hours)
+                self.assertEqual(summary["findings_by_code"].get(
+                    "slow-first-response", 0), expected)
+
+    def test_bad_business_hours_exit_2(self):
+        for days, hours in [("MON-XYZ", "09:00-17:00"),
+                            ("FRI-MON", "09:00-17:00"),
+                            ("MON-FRI", "17:00-09:00"),
+                            ("MON-FRI", "09:00-09:00"),
+                            ("MON-FRI", "09:60-17:00"),
+                            ("MON-FRI", "09:00-24:00"),
+                            ("MON-FRI", "9-17")]:
+            with self.subTest(days=days, hours=hours):
+                code, out, err = self.run_cli(
+                    ["-", "--business-hours", days, hours])
+                self.assertEqual(code, 2)
+                self.assertEqual(out, "")
+                self.assertIn("--business-hours", err)
 
     def test_negative_threshold_exit_2(self):
         code, _, err = self.run_cli(
