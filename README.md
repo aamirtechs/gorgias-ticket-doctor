@@ -134,7 +134,7 @@ not a Gorgias tickets export).
 
 Real output from the bundled messy sample
 (`samples/sample.csv`, 32 data rows, one of them
-malformed, so 31 tickets), first 45 lines:
+malformed, so 31 tickets), excerpt:
 
 ```text
 gorgias-ticket-doctor 1.0.0
@@ -169,6 +169,20 @@ Top tags:
   refund: 3
   shipping: 3
   tracking: 2
+
+Ticket hygiene by channel:
+channel          tickets  open stale unassigned low CSAT
+email                 28    17     2          2        2
+chat                   2     2     0          0        0
+instagram              1     0     0          0        0
+
+Ticket hygiene by top tag:
+top tag          tickets  open stale unassigned low CSAT
+presales              20    12     0          0        0
+order                  6     2     1          1        2
+refund                 3     2     0          0        1
+shipping               3     3     1          1        0
+tracking               2     2     0          1        0
 
 Open tickets per agent:
 assignee          open errors warnings
@@ -327,6 +341,16 @@ tickets per agent table, a per-ticket health table
 ranked riskiest first (risk score 10 per error and 3 per
 warning; HIGH at 20 or more, MEDIUM at 6 or more), and
 findings by code.
+
+When the export includes a channel or tags column, the
+summary also shows ticket counts by channel and by the
+five most frequent tags. The JSON keys are
+`by_channel_hygiene` and `by_tag_hygiene`, respectively.
+Each table counts open tickets, stale or unassigned
+open and snoozed tickets, and closed tickets with low
+CSAT. A ticket can count towards several tags but only
+once per tag. These counts use the same findings and
+stale threshold as the rest of the report.
 
 ## Health score
 
